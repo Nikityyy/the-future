@@ -26,35 +26,65 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # A scheduled run deploys the live commit again with a new snapshot. A
+      # cached build of it passed these tests already (see the deploy job).
+      - if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: build/web
+          key: web-${{ github.sha }}
+          lookup-only: true
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: subosito/flutter-action@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - run: npm test
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm test
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: flutter pub get
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: flutter analyze
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: flutter test
 
   # Builds while the tests run; the deploy below waits for both.
   build:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      cached: ${{ steps.built.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      # The app as built for this commit before: a scheduled sync only
+      # changes the snapshot, so it reuses that instead of building again.
+      - uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: build/web
+          key: web-${{ github.sha }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - uses: subosito/flutter-action@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - run: flutter pub get
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: flutter pub get
 
       - name: Read version
+        if: steps.built.outputs.cache-hit != 'true'
         id: version
         run: |
           NAME=$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml)
@@ -62,6 +92,7 @@ jobs:
 
       # The version shown in You: the pubspec version, the run number and the commit.
       - name: Build Flutter web (PWA)
+        if: steps.built.outputs.cache-hit != 'true'
         run: >
           flutter build web --wasm --release --base-href /${{ github.event.repository.name }}/app/ --no-web-resources-cdn
           --build-number=${{ github.run_number }}
@@ -72,6 +103,7 @@ jobs:
 
       # workbox-cli is a locked dev dependency, so npm restores it from the cache.
       - name: Generate service worker
+        if: steps.built.outputs.cache-hit != 'true'
         run: npm ci && npx workbox generateSW workbox-config.cjs
 
       - uses: actions/upload-artifact@v4
@@ -95,6 +127,14 @@ jobs:
         with:
           name: web
           path: build/web
+
+      # Saved only here, once the tests passed, so a schedule never reuses a
+      # build that failed them.
+      - if: needs.build.outputs.cached != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/web
+          key: web-${{ github.sha }}
 
       - name: Assemble site
         run: |
