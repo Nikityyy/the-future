@@ -21,7 +21,7 @@ void main() {
 
   test('the filter starts on everything and a tap picks one kind', () async {
     final s = await demo();
-    expect(s.active, {Kind.fund, Kind.crypto, Kind.metal});
+    expect(s.active, {Kind.fund, Kind.crypto, Kind.metal, Kind.polymarket}, reason: 'the demo has a sample Polymarket wallet');
     s.toggleKind(Kind.fund);
     expect(s.active, {Kind.fund});
     s.toggleKind(Kind.crypto);
@@ -162,7 +162,7 @@ void main() {
         expect('|'.allMatches(lines[j]).length, cells, reason: lines[j]);
       }
     }
-    expect(tables, 10);
+    expect(tables, 11);
   });
 
   test('the export writes local times with their offset, keeps every digit and states the goal', () async {

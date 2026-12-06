@@ -12,7 +12,11 @@ const masked = '€•••••';
 String eur(double v, {bool cents = false, bool mask = true}) =>
     mask && hideAmounts ? masked : '${v < 0 ? '−' : ''}€${(cents ? _cents : _whole).format(v.abs())}';
 
-String signedEur(double v) => hideAmounts ? '•••••' : '${v < 0 ? '−' : '+'}€${_whole.format(v.abs())}';
+String signedEur(double v, {bool cents = false}) => hideAmounts ? '•••••' : '${v < 0 ? '−' : '+'}€${(cents ? _cents : _whole).format(v.abs())}';
+
+/// Below €100 an amount shows its cents: a few euros rounded to whole ones
+/// would hide every change.
+bool small(double v) => v.abs() < 100;
 
 String percent(double v, {bool sign = true}) => '${sign ? (v < 0 ? '−' : '+') : ''}${v.abs().toStringAsFixed(1)}%';
 

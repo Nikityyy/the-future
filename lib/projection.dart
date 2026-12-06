@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-enum Kind { fund, crypto, metal }
+/// [polymarket] is your Polymarket wallet (see polymarket.dart).
+enum Kind { fund, crypto, metal, polymarket }
 
 /// Yearly return per asset kind: [cautious, expected, hopeful], in percent.
 typedef Returns = Map<Kind, List<double>>;
@@ -9,6 +10,9 @@ const defaultReturns = <Kind, List<double>>{
   Kind.fund: [3.0, 6.5, 9.0],
   Kind.crypto: [-5.0, 7.0, 18.0],
   Kind.metal: [0.0, 3.0, 6.0],
+  // Trading on prediction markets has no long record to plan on: by default
+  // it neither grows nor shrinks, and the plan holds it at today's value.
+  Kind.polymarket: [0.0, 0.0, 0.0],
 };
 
 const defaultInflation = 2.0;

@@ -30,6 +30,7 @@ final _cache = <String, Future<List<(DateTime, double)>>>{};
 /// public chart endpoint (no key; the browser may ask it directly). Kept for
 /// the session; a failed load is forgotten so the next look tries again.
 Future<List<(DateTime, double)>> prices(Holding h, String period) async {
+  if (h.line case final line?) return line;
   final pid = h.pid;
   if (pid == null) return const [];
   if (pid == 'demo') return demoPrices(h, period);
@@ -120,7 +121,8 @@ Future<double?> latestPrice(Holding h) async {
 /// [grid]: the units you held then times the price then, summed. Bitpanda's
 /// own history is only for the whole portfolio, so this is how a single kind
 /// gets a line. A holding whose prices cannot be had stays at its price from
-/// the last sync, so one odd coin does not take the whole line down.
+/// the last sync, so one odd coin does not take the whole line down. One with
+/// its own [Holding.line] (Polymarket) adds that line.
 Future<List<(DateTime, double)>> kindValues(Snapshot s, Set<Kind> kinds, String frame, List<DateTime> grid) async {
   final period = frame == 'all' ? 'five-years' : frame;
   final held = [for (final h in s.holdings) if (kinds.contains(h.kind)) h];
@@ -130,7 +132,9 @@ Future<List<(DateTime, double)>> kindValues(Snapshot s, Set<Kind> kinds, String 
   ]);
   return valueSeries(grid, [
     for (final (i, h) in held.indexed)
-      (units: s.unitsOver(h, grid), prices: series[i], fallback: h.amount > 0 ? h.value / h.amount : 0.0),
+      h.line == null
+          ? (units: s.unitsOver(h, grid), prices: series[i], fallback: h.amount > 0 ? h.value / h.amount : 0.0)
+          : (units: List.filled(grid.length, 1.0), prices: series[i], fallback: 0.0),
   ]);
 }
 

@@ -10,6 +10,7 @@ import 'format.dart' as fmt;
 import 'platform/bio.dart';
 import 'platform/device_key.dart';
 import 'platform/web_glue.dart' show checkForAppUpdate;
+import 'polymarket.dart';
 import 'prices.dart' show latestPrice;
 import 'projection.dart';
 import 'snapshot.dart';
@@ -34,7 +35,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   AppState(this._prefs) {
     mode = Mode.values.byName(_prefs.getString('mode') ?? 'none');
     _loadPlan();
-    if (mode == Mode.demo) snapshot = demoSnapshot();
+    wallet = _prefs.getString('polymarket');
+    if (mode == Mode.demo) {
+      base = demoSnapshot();
+      unawaited(_loadPolymarket());
+    }
     locked = mode == Mode.live;
     WidgetsBinding.instance.addObserver(this);
   }
@@ -42,7 +47,29 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final SharedPreferences _prefs;
   late Mode mode;
   bool locked = false;
+
+  /// What the screens show: the portfolio from Bitpanda, with Polymarket in it.
   Snapshot? snapshot;
+
+  /// The portfolio from Bitpanda alone.
+  Snapshot? _base;
+  Snapshot? get base => _base;
+  set base(Snapshot? s) {
+    _base = s;
+    _combine();
+  }
+
+  /// Your Polymarket wallet, when you added one.
+  String? wallet;
+
+  /// The wallet as last read; kept when Polymarket cannot be reached.
+  PolymarketWallet? polymarket;
+  bool polymarketLoading = false;
+  String? polymarketError;
+  void _combine() {
+    final s = _base, b = polymarket;
+    snapshot = s == null || b == null || b.line.isEmpty ? s : s.withLine(b.holding, b.flows);
+  }
   bool refreshing = false;
 
   /// True while a pull down is refreshing, which has its own spinner.
@@ -205,10 +232,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> startDemo() async {
     mode = Mode.demo;
-    snapshot = demoSnapshot();
+    base = demoSnapshot();
     locked = false;
     await _prefs.setString('mode', 'demo');
     notifyListeners();
+    await _loadPolymarket();
   }
 
   /// Opens the sealed snapshot with [passphrase] and, if it fits, keeps the
@@ -223,9 +251,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     mode = Mode.live;
     pinErased = false;
     _passphrase = passphrase;
-    snapshot = snap;
+    base = snap;
     locked = false;
     notifyListeners();
+    unawaited(_loadPolymarket());
   }
 
   /// Checks the passphrase against the published snapshot before asking for a PIN.
@@ -285,7 +314,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     await DeviceKey.erase();
     mode = Mode.none;
-    snapshot = null;
+    base = null;
     _passphrase = null;
     locked = false;
     pinErased = true;
@@ -340,7 +369,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final cache = _prefs.getString('cache');
     if (cache != null) {
       final text = await open(jsonDecode(cache) as Map<String, dynamic>, _passphrase!);
-      snapshot = Snapshot.fromJson(jsonDecode(text) as Map<String, dynamic>);
+      base = Snapshot.fromJson(jsonDecode(text) as Map<String, dynamic>);
     }
     locked = false;
     notifyListeners();
@@ -350,43 +379,89 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void lock() {
     if (mode != Mode.live || locked) return;
     locked = true;
-    snapshot = null;
+    base = null;
     _passphrase = null;
     notifyListeners();
   }
 
+  /// Reads Bitpanda's snapshot and prices again, and the Polymarket wallet.
   Future<void> refresh() async {
+    if (mode == Mode.demo) return _loadPolymarket();
     if (mode != Mode.live || _passphrase == null || refreshing) return;
     refreshing = true;
     error = null;
     notifyListeners();
     checkForAppUpdate();
+    final walletLoad = _loadPolymarket();
     try {
       final sealed = await _fetchSealed();
       // The same file as the one already open: nothing to decrypt.
-      final same = snapshot != null && _prefs.getString('cache') == jsonEncode(sealed);
-      final fresh = same ? snapshot! : Snapshot.fromJson(jsonDecode(await open(sealed, _passphrase!)) as Map<String, dynamic>);
+      final same = _base != null && _prefs.getString('cache') == jsonEncode(sealed);
+      final fresh = same ? _base! : Snapshot.fromJson(jsonDecode(await open(sealed, _passphrase!)) as Map<String, dynamic>);
       await _prefs.setString('cache', jsonEncode(sealed));
       // The snapshot is up to three hours old; the prices are read again now.
       final live = await Future.wait([for (final h in fresh.holdings) latestPrice(h)]);
-      snapshot = fresh.repriced(live, DateTime.now().toUtc());
+      base = fresh.repriced(live, DateTime.now().toUtc());
       checkedAt = DateTime.now();
     } on SnapshotMissing {
       error = 'No snapshot published yet. Run the sync workflow on GitHub.';
     } on WrongSecret {
       error = 'The passphrase no longer fits the published snapshot. Disconnect and connect again.';
     } catch (_) {
-      error = snapshot == null ? 'Could not load your portfolio.' : 'Offline. Showing your last update.';
+      error = _base == null ? 'Could not load your portfolio.' : 'Offline. Showing your last update.';
     }
+    await walletLoad;
     refreshing = false;
     notifyListeners();
+  }
+
+  /// Reads the Polymarket wallet. In the demo without a wallet,
+  /// a made-up one.
+  Future<void> _loadPolymarket() async {
+    final w = wallet;
+    if (w == null) {
+      polymarket = mode == Mode.demo ? demoPolymarket() : null;
+      polymarketError = null;
+      _combine();
+      return notifyListeners();
+    }
+    if (polymarketLoading) return;
+    polymarketLoading = true;
+    notifyListeners();
+    try {
+      final b = await loadPolymarket(w);
+      // The wallet was changed or removed while it loaded.
+      if (wallet == w) {
+        polymarket = b;
+        polymarketError = null;
+      }
+    } catch (_) {
+      if (wallet == w) polymarketError = polymarket == null ? 'Polymarket could not be reached.' : 'Polymarket could not be reached. Showing the last reading.';
+    }
+    polymarketLoading = false;
+    _combine();
+    notifyListeners();
+  }
+
+  /// Adds the Polymarket wallet, or with null removes it.
+  Future<void> setWallet(String? w) async {
+    wallet = w;
+    polymarket = null;
+    polymarketError = null;
+    w == null ? await _prefs.remove('polymarket') : await _prefs.setString('polymarket', w);
+    _combine();
+    notifyListeners();
+    await _loadPolymarket();
   }
 
   Future<void> disconnect() async {
     await _prefs.clear();
     await DeviceKey.erase();
     mode = Mode.none;
-    snapshot = null;
+    wallet = null;
+    polymarket = null;
+    polymarketError = null;
+    base = null;
     _passphrase = null;
     locked = false;
     error = null;
@@ -517,7 +592,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final r = j['returns'] as Map<String, dynamic>?;
       if (r != null) {
         returns = {
-          for (final k in Kind.values) k: [for (final v in r[k.name] as List) (v as num).toDouble()],
+          // A kind added since the plan was saved starts at its defaults.
+          for (final k in Kind.values) k: [for (final v in r[k.name] as List? ?? defaultReturns[k]!) (v as num).toDouble()],
         };
         // The crypto range was narrowed: carry over anyone who never changed it.
         if (returns[Kind.crypto]!.join(',') == '-10.0,8.0,25.0') returns[Kind.crypto] = [...defaultReturns[Kind.crypto]!];

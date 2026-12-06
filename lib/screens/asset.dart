@@ -60,7 +60,7 @@ class AssetPage extends StatelessWidget {
                   const SizedBox(height: 4),
                   BlurText(h.name, key: name, style: serif(34, height: 1.05)),
                   const SizedBox(height: 18),
-                  CountUp(h.value, style: serif(56, tracking: -1.8)),
+                  CountUp(h.value, cents: small(h.value), style: serif(56, tracking: -1.8)),
                   const SizedBox(height: 8),
                   if (h.invested <= 0)
                     Text('Nothing paid: a reward or a transfer in', style: sans(15, color: C.ink2))
@@ -69,11 +69,11 @@ class AssetPage extends StatelessWidget {
                       TextSpan(
                         children: [
                           TextSpan(
-                            text: '${signedEur(h.gain)}  (${percent(h.gainPercent)})',
+                            text: '${signedEur(h.gain, cents: small(h.value))}  (${percent(h.gainPercent)})',
                             style: figures(sans(15, weight: FontWeight.w500, color: up ? C.greenInk : C.loss)),
                           ),
                           TextSpan(
-                            text: '  on ${eur(h.invested)} invested',
+                            text: '  on ${eur(h.invested, cents: small(h.value))} invested',
                             style: figures(sans(15, color: C.ink2)),
                           ),
                         ],

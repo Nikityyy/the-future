@@ -94,19 +94,21 @@ class AssumptionsSheet extends StatelessWidget {
                   ],
                 ),
               ),
+              // Polymarket only once there is a wallet to plan with.
               for (final k in Kind.values)
-                SliverToBoxAdapter(
-                  child: Group(
-                    header: '${kindNames[k]!.toUpperCase()}, YEARLY RETURN',
-                    children: [
-                      for (final i in [0, 1, 2])
-                        Row2(
-                          title: const ['Cautious', 'Expected', 'Hopeful'][i],
-                          trailing: _Stepper(text: _pct(state.returns[k]![i]), onMinus: () => setReturn(k, i, -0.5), onPlus: () => setReturn(k, i, 0.5)),
-                        ),
-                    ],
+                if (k != Kind.polymarket || (state.snapshot?.kinds.contains(k) ?? false))
+                  SliverToBoxAdapter(
+                    child: Group(
+                      header: '${kindNames[k]!.toUpperCase()}, YEARLY RETURN',
+                      children: [
+                        for (final i in [0, 1, 2])
+                          Row2(
+                            title: const ['Cautious', 'Expected', 'Hopeful'][i],
+                            trailing: _Stepper(text: _pct(state.returns[k]![i]), onMinus: () => setReturn(k, i, -0.5), onPlus: () => setReturn(k, i, 0.5)),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),

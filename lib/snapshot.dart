@@ -9,6 +9,7 @@ class Holding {
     required this.value,
     required this.invested,
     this.pid,
+    this.line,
   });
 
   factory Holding.fromJson(Map<String, dynamic> j) => Holding(
@@ -35,11 +36,15 @@ class Holding {
   /// Bitpanda's asset id, which its price charts use too; 'demo' for made-up prices.
   final String? pid;
 
+  /// What the holding was worth over time, oldest first, for one that has
+  /// no price to multiply (Polymarket); null for the rest.
+  final List<(DateTime, double)>? line;
+
   double get gain => value - invested;
   double get gainPercent => invested > 0 ? gain / invested * 100 : 0;
 
   /// The same holding worth [price] a unit.
-  Holding at(double price) => Holding(name: name, symbol: symbol, kind: kind, amount: amount, value: amount * price, invested: invested, pid: pid);
+  Holding at(double price) => Holding(name: name, symbol: symbol, kind: kind, amount: amount, value: amount * price, invested: invested, pid: pid, line: line);
 }
 
 /// One transaction as Bitpanda booked it. [price], [value] and [fee] are
@@ -99,6 +104,7 @@ class Snapshot {
                     Kind.fund: (m['fund'] as num).toDouble(),
                     Kind.crypto: (m['crypto'] as num).toDouble(),
                     Kind.metal: (m['metal'] as num).toDouble(),
+                    Kind.polymarket: 0,
                   }),
               ],
         trades: trades,
@@ -171,11 +177,12 @@ class Snapshot {
 
   /// What all trades in [kinds] (all when null), or in just [only], cost in
   /// fees as Bitpanda booked them, how many trades that was, and the first.
+  /// Polymarket's deposits are not trades; its fees are its own.
   ({double fees, int trades, DateTime? since}) feesFor({Set<Kind>? kinds, Holding? only}) {
     var fees = 0.0, n = 0;
     DateTime? since;
     for (final t in trades) {
-      if ((t.side != 'buy' && t.side != 'sell') || (kinds != null && !kinds.contains(t.kind))) continue;
+      if ((t.side != 'buy' && t.side != 'sell') || t.kind == Kind.polymarket || (kinds != null && !kinds.contains(t.kind))) continue;
       if (only != null && (t.symbol != only.symbol || t.name != only.name)) continue;
       fees += t.fee ?? 0;
       n++;
@@ -190,6 +197,9 @@ class Snapshot {
   /// (Modified Dietz: the gain over what was invested on average during the
   /// period), null when nothing was invested. For just [kinds] when given.
   ({double gain, double added, double? percent}) change(List<(DateTime, double)> pts, {Set<Kind>? kinds}) {
+    // Money that came in late in the period was not there to lose or gain
+    // before: the period starts when it did.
+    pts = fromFirstMoney(pts);
     final (t0, v0) = pts.first;
     final (t1, v1) = pts.last;
     final added = netAddedBetween(t0, t1, kinds: kinds);
@@ -243,6 +253,36 @@ class Snapshot {
         pricedAt: prices.any((p) => p != null) ? at : pricedAt,
       );
 
+  /// The same snapshot with [h], a holding with its own [Holding.line], and
+  /// the money that went into it and came out ([flows], as buys and sells):
+  /// its value joins every point of the history and its flows count as money
+  /// added, so the total and its change cover it too.
+  Snapshot withLine(Holding h, List<Trade> flows) {
+    final all = [...trades, ...flows]..sort((a, b) => a.date.compareTo(b.date));
+    final added = monthsOf(flows);
+    return Snapshot(
+      generatedAt: generatedAt,
+      holdings: [...holdings, h],
+      monthly: trades.isNotEmpty || monthly.isEmpty
+          ? monthsOf(all)
+          : () {
+              final rows = {for (final m in monthly) m.month: {...m.byKind}};
+              for (final m in added) {
+                final row = rows.putIfAbsent(m.month, () => {for (final k in Kind.values) k: 0.0});
+                for (final e in m.byKind.entries) {
+                  row[e.key] = row[e.key]! + e.value;
+                }
+              }
+              return [for (final k in rows.keys.toList()..sort()) MonthRow(k, rows[k]!)];
+            }(),
+      trades: all,
+      history: {
+        for (final e in history.entries) e.key: [for (final (t, v) in e.value) (t, v + lineAt(h.line!, t))],
+      },
+      pricedAt: pricedAt,
+    );
+  }
+
   /// The value over [frame], up to the prices on screen: Bitpanda's history
   /// ends at the sync, so with live prices the line goes on to them, and its
   /// change matches the total above it.
@@ -284,7 +324,7 @@ class Snapshot {
     final last = monthKey(at);
     return {
       for (final k in Kind.values)
-        k: (monthly.where((m) => m.month.compareTo(key) >= 0 && m.month.compareTo(last) < 0).fold(0.0, (a, m) => a + m.byKind[k]!) / 6)
+        k: (monthly.where((m) => m.month.compareTo(key) >= 0 && m.month.compareTo(last) < 0).fold(0.0, (a, m) => a + (m.byKind[k] ?? 0)) / 6)
             .clamp(0, double.infinity),
     };
   }
@@ -299,4 +339,24 @@ class Snapshot {
     if (value > 0) return {for (final k in Kind.values) k: valueOf(k) / value};
     return {Kind.fund: 1};
   }
+}
+
+/// The value of [line] at [t]: its last point at or before [t], 0 before
+/// the first.
+double lineAt(List<(DateTime, double)> line, DateTime t) {
+  if (line.isEmpty || line.first.$1.isAfter(t)) return 0;
+  var lo = 0, hi = line.length - 1;
+  while (lo < hi) {
+    final m = (lo + hi + 1) >> 1;
+    line[m].$1.isAfter(t) ? hi = m - 1 : lo = m;
+  }
+  return line[lo].$2;
+}
+
+/// [pts] from the last zero before the first value that is not, so a line
+/// that starts before the money came in starts when it did. Unchanged when
+/// it starts with money, or never has any.
+List<(DateTime, double)> fromFirstMoney(List<(DateTime, double)> pts) {
+  final i = pts.indexWhere((p) => p.$2 != 0);
+  return i <= 1 ? pts : pts.sublist(i - 1);
 }

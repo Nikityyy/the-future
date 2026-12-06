@@ -14,6 +14,7 @@ import '../ui/history.dart';
 import '../ui/lists.dart';
 import 'asset.dart';
 import 'connect.dart';
+import 'polymarket.dart';
 
 class PortfolioPage extends StatelessWidget {
   const PortfolioPage(this.state, {super.key});
@@ -53,7 +54,7 @@ class PortfolioPage extends StatelessWidget {
                   state.pulling = true;
                   // Never faster than a blink, so you see that it looked.
                   final blink = Future<void>.delayed(const Duration(milliseconds: 800));
-                  if (state.mode == Mode.live) await state.refresh();
+                  await state.refresh();
                   await blink;
                   state.pulling = false;
                 },
@@ -68,12 +69,12 @@ class PortfolioPage extends StatelessWidget {
                     children: [
                       Text('Total value', style: sans(14, color: C.ink2)),
                       const SizedBox(height: 6),
-                      BlurIn(blur: 0, duration: const Duration(milliseconds: 500), child: CountUp(value, style: serif(64, tracking: -2))),
+                      BlurIn(blur: 0, duration: const Duration(milliseconds: 500), child: CountUp(value, cents: small(value), style: serif(64, tracking: -2))),
                       const SizedBox(height: 10),
                       Text.rich(
                         TextSpan(children: [
-                          TextSpan(text: '${signedEur(gain)}  (${percent(gainPercent)})', style: figures(sans(15, weight: FontWeight.w500, color: gainColor))),
-                          TextSpan(text: '  on ${eur(invested)} invested', style: figures(sans(15, color: C.ink2))),
+                          TextSpan(text: '${signedEur(gain, cents: small(value))}  (${percent(gainPercent)})', style: figures(sans(15, weight: FontWeight.w500, color: gainColor))),
+                          TextSpan(text: '  on ${eur(invested, cents: small(value))} invested', style: figures(sans(15, color: C.ink2))),
                         ]),
                       ),
                       if (state.mode == Mode.live) ...[
@@ -95,20 +96,33 @@ class PortfolioPage extends StatelessWidget {
                   SliverToBoxAdapter(
                     child: Group(
                       header: kindNames[k]!.toUpperCase(),
-                      children: [for (final h in s.holdings.where((h) => h.kind == k)) _HoldingRow(h, s)],
+                      children: [
+                        for (final h in s.holdings.where((h) => h.kind == k))
+                          if (k == Kind.polymarket) _PolymarketRow(state, h) else _HoldingRow(h, s),
+                      ],
                     ),
                   ),
-              if (s.feesFor(kinds: state.active) case (fees: final fees, trades: final n, since: final since?) when n > 0)
+              if ((s.feesFor(kinds: state.active), state.active.contains(Kind.polymarket) ? state.polymarket?.fees ?? 0 : 0.0) case (final b, final pm) when b.trades > 0 || pm > 0)
                 SliverToBoxAdapter(
                   child: Group(
                     header: 'FEES',
-                    footer: 'What Bitpanda booked as fees on your buys and sells. A spread built into the price is not in it.',
+                    footer: [
+                      if (b.trades > 0) 'What Bitpanda booked as fees on your buys and sells. A spread built into the price is not in it.',
+                      if (pm > 0) "Polymarket's trading fees, less the ones it refunded.",
+                    ].join(' '),
                     children: [
-                      Row2(
-                        title: 'Paid in fees',
-                        subtitle: '$n ${n == 1 ? 'trade' : 'trades'} since ${_monthNames[since.toLocal().month - 1]} ${since.toLocal().year}',
-                        trailing: Text(eur(fees, cents: true), style: figures(sans(16, weight: FontWeight.w500))),
-                      ),
+                      if (b case (fees: final fees, trades: final n, since: final since?) when n > 0)
+                        Row2(
+                          title: pm > 0 ? 'Paid on Bitpanda' : 'Paid in fees',
+                          subtitle: '$n ${n == 1 ? 'trade' : 'trades'} since ${_monthNames[since.toLocal().month - 1]} ${since.toLocal().year}',
+                          trailing: Text(eur(fees, cents: true), style: figures(sans(16, weight: FontWeight.w500))),
+                        ),
+                      if (pm > 0)
+                        Row2(
+                          title: b.trades > 0 ? 'Paid on Polymarket' : 'Paid in fees',
+                          subtitle: 'On Polymarket trades',
+                          trailing: Text(eur(pm, cents: true), style: figures(sans(16, weight: FontWeight.w500))),
+                        ),
                     ],
                   ),
                 ),
@@ -164,6 +178,26 @@ class _HoldingRow extends StatelessWidget {
       );
 }
 
+/// The Polymarket wallet, which opens its own page.
+class _PolymarketRow extends StatelessWidget {
+  const _PolymarketRow(this.state, this.h);
+  final AppState state;
+  final Holding h;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = state.polymarket?.wallet ?? '';
+    return Row2(
+      title: h.name,
+      subtitle: w.isEmpty ? 'Sample wallet' : 'Wallet ${shortWallet(w)}',
+      trailing: Text(eur(h.value, cents: h.value.abs() < 10), style: figures(sans(16, weight: FontWeight.w500))),
+      subtrailing: h.invested <= 0 ? null : Text(percent(h.gainPercent), style: figures(sans(13, color: h.gain >= 0 ? C.greenInk : C.loss))),
+      chevron: true,
+      onTap: () => showPage<void>(context, (_) => PolymarketPage(state)),
+    );
+  }
+}
+
 class _Allocation extends StatelessWidget {
   const _Allocation(this.s, this.active);
   final Snapshot s;
@@ -205,7 +239,7 @@ class _Allocation extends StatelessWidget {
                   children: [
                     Container(width: 8, height: 8, decoration: BoxDecoration(color: kindColors[p.$1], shape: BoxShape.circle)),
                     const SizedBox(width: 7),
-                    Text('${kindNames[p.$1]}  ${(p.$2 / total * 100).round()}%', style: figures(sans(13, color: C.ink2))),
+                    Text('${kindNames[p.$1]}  ${p.$2 / total < 0.005 ? '<1' : (p.$2 / total * 100).round()}%', style: figures(sans(13, color: C.ink2))),
                   ],
                 ),
             ],

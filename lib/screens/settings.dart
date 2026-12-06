@@ -13,6 +13,7 @@ import '../ui/chrome.dart';
 import '../ui/lists.dart';
 import '../version.dart';
 import 'connect.dart';
+import 'polymarket.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage(this.state, {super.key});
@@ -59,6 +60,34 @@ class SettingsPage extends StatelessWidget {
                       Row2(title: 'Connect your Bitpanda', chevron: true, onTap: () => showPage<void>(context, (_) => ConnectSheet(state))),
                       Row2(title: 'Leave the demo', subtitle: 'Back to the start screen', onTap: state.disconnect),
                     ],
+                  ],
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Group(
+                  header: 'POLYMARKET',
+                  footer: state.wallet == null
+                      ? 'Shows your Polymarket wallet next to your portfolio, read live from Polymarket each time the app opens.${state.mode == Mode.demo ? ' Until you add yours, the demo shows a made-up one.' : ''}'
+                      : 'Read live from Polymarket each time the app opens and when you pull to refresh. The address only shows the wallet: nothing can be moved with it.',
+                  children: [
+                    if (state.wallet case final w?) ...[
+                      Row2(
+                        title: 'Wallet ${shortWallet(w)}',
+                        subtitle: state.polymarketLoading
+                            ? 'Reading from Polymarket'
+                            : state.polymarketError ?? (state.polymarket == null ? null : state.polymarket!.flows.isEmpty ? 'No deposits yet' : 'Numbers from ${ago(state.polymarket!.at)}'),
+                        trailing: state.polymarketLoading ? const Spinner() : null,
+                      ),
+                      Row2(
+                        title: 'Remove wallet',
+                        titleColor: C.loss,
+                        onTap: () async {
+                          final ok = await confirmSheet(context, title: 'Remove wallet?', message: 'Polymarket leaves the app. The wallet itself is not touched; you can add it again any time.', action: 'Remove wallet');
+                          if (ok) await state.setWallet(null);
+                        },
+                      ),
+                    ] else
+                      Row2(title: 'Add your Polymarket wallet', chevron: true, onTap: () => showPage<void>(context, (_) => WalletPage(state))),
                   ],
                 ),
               ),
@@ -113,7 +142,7 @@ class SettingsPage extends StatelessWidget {
                 child: Group(
                   header: 'PRIVACY',
                   children: const [
-                    Row2(title: 'No account, no tracking', subtitle: 'Only price charts come from Bitpanda. Plan and portfolio stay in this browser.'),
+                    Row2(title: 'No account, no tracking', subtitle: 'Only price charts come from Bitpanda; a wallet you add comes from Polymarket, with the ECB euro rate. Plan and portfolio stay in this browser.'),
                     Row2(title: 'Your key stays on GitHub', subtitle: 'The read-only Bitpanda key sits in a GitHub secret and never reaches this phone.'),
                   ],
                 ),

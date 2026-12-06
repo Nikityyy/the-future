@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../format.dart';
 import '../platform/web_glue.dart';
+import '../projection.dart' show Kind;
 import '../state.dart';
 import '../theme.dart';
 import '../ui/basics.dart';
@@ -143,7 +144,7 @@ class FuturePage extends StatelessWidget {
               SliverToBoxAdapter(
                 child: Group(
                   header: 'WHERE ${eur(mid.end)} COMES FROM',
-                  footer: 'Growth at ${_rate(state)} a year on average.',
+                  footer: 'Growth at ${_rate(state)} a year on average.${state.active.contains(Kind.polymarket) ? ' Polymarket is planned at ${state.returns[Kind.polymarket]![state.scenario].toStringAsFixed(1)}% a year: a trading record is too short to plan on. Set your own under Assumptions.' : ''}',
                   children: [_Parts(today: mid.contributed.first, added: mid.added, growth: mid.growth)],
                 ),
               ),

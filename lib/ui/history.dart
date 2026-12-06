@@ -87,7 +87,8 @@ class _ValueHistoryState extends State<ValueHistory> {
         if (!mounted || !identical(s, widget.s) || !setEquals(only, widget.only)) return;
         setState(() {
           _loading.remove(frame);
-          _built[frame] = pts;
+          // All time starts when the money in this tab did.
+          _built[frame] = frame == 'all' ? fromFirstMoney(pts) : pts;
         });
       },
       onError: (Object _) {
@@ -164,12 +165,12 @@ class _ValueHistoryState extends State<ValueHistory> {
                   ? _retry(f)
                   : i == null
                   ? Text.rich(TextSpan(children: [
-                      TextSpan(text: '${signedEur(gain)}${pct != null ? '  (${percent(pct)})' : ''}', style: figures(sans(14, weight: FontWeight.w500, color: up ? C.greenInk : C.loss))),
+                      TextSpan(text: '${signedEur(gain, cents: small(v1))}${pct != null ? '  (${percent(pct)})' : ''}', style: figures(sans(14, weight: FontWeight.w500, color: up ? C.greenInk : C.loss))),
                       TextSpan(text: '  $label', style: sans(14, color: C.ink2)),
                     ]))
                   : Text.rich(TextSpan(children: [
-                      TextSpan(text: eur(pts[i].$2), style: figures(sans(14, weight: FontWeight.w600))),
-                      if (bench != null) TextSpan(text: '  vs ${eur(bench[i].$2)}', style: figures(sans(14, weight: FontWeight.w500, color: _MorphLine.benchColor))),
+                      TextSpan(text: eur(pts[i].$2, cents: small(v1)), style: figures(sans(14, weight: FontWeight.w600))),
+                      if (bench != null) TextSpan(text: '  vs ${eur(bench[i].$2, cents: small(v1))}', style: figures(sans(14, weight: FontWeight.w500, color: _MorphLine.benchColor))),
                       TextSpan(text: '  ${_when(pts[i].$1, frame.$1)}', style: sans(14, color: C.ink2)),
                     ])),
             ),
@@ -223,7 +224,7 @@ class _ValueHistoryState extends State<ValueHistory> {
     final c = bench == null || bench.length < 2 ? null : _change(bench);
     final String note;
     if (c != null) {
-      note = 'MSCI World instead: ${signedEur(c.gain)}${c.percent != null ? '  (${percent(c.percent!)})' : ''}';
+      note = 'MSCI World instead: ${signedEur(c.gain, cents: small(pts.last.$2))}${c.percent != null ? '  (${percent(c.percent!)})' : ''}';
     } else if (_indexFailed.contains(frame.$1)) {
       note = 'MSCI World could not load.';
     } else if (_index[frame.$1] case final index?) {

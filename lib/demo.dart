@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'polymarket.dart';
 import 'prices.dart' show chartPeriods;
 import 'projection.dart';
 import 'snapshot.dart';
@@ -36,7 +37,7 @@ Snapshot demoSnapshot([DateTime? now]) {
           final d = DateTime.utc(now!.year, now.month - 11 + i);
           return MonthRow(
             '${d.year}-${d.month.toString().padLeft(2, '0')}',
-            {Kind.fund: fund[i], Kind.crypto: crypto[i], Kind.metal: 0},
+            {Kind.fund: fund[i], Kind.crypto: crypto[i], Kind.metal: 0, Kind.polymarket: 0},
           );
         }(),
     ],
@@ -85,4 +86,22 @@ List<(DateTime, double)> demoPrices(Holding h, String period) {
     _ => (1826, 260, 0.9),
   };
   return _walk(DateTime.now(), price, Duration(days: days), points, drift * wild, 0.012 * wild * (points / 100), seed);
+}
+
+/// A made-up Polymarket wallet: €45 in seven weeks ago, €45 more three
+/// weeks later, trading a little up most days.
+PolymarketWallet demoPolymarket([DateTime? now]) {
+  now ??= DateTime.now().toUtc();
+  final r = math.Random(7);
+  final start = now.subtract(const Duration(days: 49));
+  final second = now.subtract(const Duration(days: 28));
+  Trade deposit(DateTime t) => Trade(date: t.toIso8601String(), symbol: 'Polymarket', name: PolymarketWallet.name, kind: Kind.polymarket, side: 'buy', type: 'DEPOSIT', amount: 48.6, value: 45);
+  final line = <(DateTime, double)>[(start.subtract(const Duration(seconds: 1)), 0), (start, 45)];
+  var v = 45.0;
+  for (var t = start.add(const Duration(hours: 6)); t.isBefore(now); t = t.add(const Duration(hours: 6))) {
+    if (!line.last.$1.isAfter(second) && t.isAfter(second)) v += 45;
+    v *= 1 + 0.0008 + (r.nextDouble() - 0.5) * 0.02;
+    line.add((t, v));
+  }
+  return PolymarketWallet(wallet: '', line: line, flows: [deposit(start), deposit(second)], fees: 1.84, open: v * 0.3, at: line.last.$1);
 }

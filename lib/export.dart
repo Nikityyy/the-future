@@ -3,7 +3,7 @@ import 'snapshot.dart';
 import 'state.dart';
 import 'version.dart';
 
-const _kindName = {Kind.fund: 'Funds and stocks', Kind.crypto: 'Crypto', Kind.metal: 'Metals'};
+const _kindName = {Kind.fund: 'Funds and stocks', Kind.crypto: 'Crypto', Kind.metal: 'Metals', Kind.polymarket: 'Polymarket'};
 
 /// What a booking's type means in plain words, for the transactions table.
 const _meaning = {
@@ -16,6 +16,8 @@ const _meaning = {
   'transfer': 'Internal move, no money',
   'stock_exchange_reserve': 'Reserved at the exchange, no money',
   'merger_crypto': 'Swapped into another token, no money',
+  'deposit': 'Dollars into the Polymarket wallet; Units are dollars',
+  'withdrawal': 'Dollars out of the Polymarket wallet; Units are dollars',
 };
 
 /// The value-history periods, as the app names them.
@@ -84,6 +86,10 @@ String exportMarkdown(AppState state, DateTime now) {
       ? '- Prices as of: the same sync'
       : '- Prices as of: ${_local(priced)} (read live from the public Bitpanda price charts; every value below uses them)');
   line('- Source: ${demo ? 'MADE-UP DEMO NUMBERS, not a real portfolio' : 'Bitpanda account, read through the Bitpanda public API with a read-only key'}');
+  final pm = s.kinds.contains(Kind.polymarket) ? state.polymarket : null;
+  if (pm != null) {
+    line('- Polymarket: ${pm.wallet.isEmpty ? 'a MADE-UP sample wallet' : 'wallet ${pm.wallet}'}, read from Polymarket\'s public Data API as of ${_local(pm.at)}');
+  }
   line('- Currency: EUR. Numbers use a dot for decimals and no thousands separators. Euros are to the cent; units and prices carry every digit Bitpanda gives, up to 8 decimals (12 below a cent).');
   line('- Times: local time of the device that exported, with the offset from UTC on each one (Vienna is +01:00 in winter, +02:00 in summer). Months are calendar months in that local time.');
   line();
@@ -94,7 +100,7 @@ String exportMarkdown(AppState state, DateTime now) {
   line('- **Invested** is Bitpanda\'s own figure for what was paid for the units still held, fees included. Sold units no longer count, so a sale moves money out of Invested.');
   line('- **Unrealised gain** is Value minus Invested: what the units still held made so far.');
   line('- **All-time result** is Value plus everything sold minus everything bought. It counts gains on units already sold and the value of rewards; units moved in from outside Bitpanda would count as gain too, since no money was paid for them here.');
-  line('- **Kinds**: "Funds and stocks" covers ETFs, stocks and ETCs; "Crypto" covers coins and tokens; "Metals" covers gold, silver and other metals. Cash balances are left out.');
+  line('- **Kinds**: "Funds and stocks" covers ETFs, stocks and ETCs; "Crypto" covers coins and tokens; "Metals" covers gold, silver and other metals${pm == null ? '' : '; "Polymarket" is the Polymarket wallet, cash and open positions together'}. Cash balances on Bitpanda are left out.');
   line('- **Return %** in Performance is the Modified Dietz return, the same the app shows: the gain without money added, over what was invested on average during the period (each deposit weighted by how long it was in).');
   line('- **Transactions** list every booking in a non-cash asset, oldest first. `buy`/`sell` are trades; `in`/`out` are transfers, rewards, staking, airdrops and similar movements without a trade price. For trades, *Price* is the market rate per unit, *Value* is the EUR actually paid or received with fees included, and *Fee* is the difference between the two. Rows without a price and value moved no money. Staking, unstaking, transfers and mergers show up as an `out` row and an `in` row of the same units: that is one internal move, not a sale and a purchase.');
   line('- **Money added** is net: the *Value* of buys counts plus, of sells minus.');
@@ -230,22 +236,44 @@ String exportMarkdown(AppState state, DateTime now) {
     );
   }
 
+  if (pm != null) {
+    final deposited = pm.flows.where((t) => t.side == 'buy').fold(0.0, (a, t) => a + t.value!);
+    final withdrawn = pm.flows.where((t) => t.side == 'sell').fold(0.0, (a, t) => a + t.value!);
+    line('## Polymarket');
+    line();
+    line('Polymarket keeps its own books for the wallet: deposits, withdrawals and the result so far (wins, losses, fees and open positions at market prices). The value is deposits minus withdrawals plus that result. Polymarket counts in dollars; every euro amount uses the ECB rate of its own day, so currency moves are part of the result.');
+    line();
+    table(
+      ['Item', 'Value €'],
+      [
+        ['Value now', _n(pm.value)],
+        ['In open positions', _n(pm.open)],
+        ['Cash', _n(pm.value - pm.open)],
+        ['Deposited', _n(deposited)],
+        ['Withdrawn', _n(withdrawn)],
+        ['Result (value plus withdrawn minus deposited)', _n(pm.value - pm.invested)],
+        ['Trading fees paid, less refunds', _n(pm.fees)],
+      ],
+    );
+  }
+
   line('## Money added per month');
   line();
   var running = 0.0;
+  final columns = [for (final k in Kind.values) if (k != Kind.polymarket || s.kinds.contains(k)) k];
   table(
-    ['Month', 'Funds and stocks €', 'Crypto €', 'Metals €', 'Total €', 'Total so far €'],
+    ['Month', for (final k in columns) '${_kindName[k]} €', 'Total €', 'Total so far €'],
     [
       for (final m in s.monthly)
         () {
           final total = m.byKind.values.fold(0.0, (a, v) => a + v);
           running += total;
-          return [m.month, _n(m.byKind[Kind.fund]!), _n(m.byKind[Kind.crypto]!), _n(m.byKind[Kind.metal]!), _n(total), _n(running)];
+          return [m.month, for (final k in columns) _n(m.byKind[k] ?? 0), _n(total), _n(running)];
         }(),
     ],
   );
   line('Months without a buy or sell are left out (they are zero). Average over the six full months before this one: ${_n(s.usualMonthlyTotal)} € a month '
-      '(${[for (final k in Kind.values) '${_kindName[k]} ${_n(s.usualMonthly[k]!)}'].join(', ')}). The app plans with this unless a monthly amount is set by hand.');
+      '(${[for (final k in columns) '${_kindName[k]} ${_n(s.usualMonthly[k]!)}'].join(', ')}). The app plans with this unless a monthly amount is set by hand.');
   line();
 
   line('## The plan set in the app');
@@ -278,7 +306,7 @@ String exportMarkdown(AppState state, DateTime now) {
   line();
   table(
     ['Kind', 'Cautious % a year', 'Expected % a year', 'Hopeful % a year'],
-    [for (final k in Kind.values) [_kindName[k]!, for (final r in state.returns[k]!) _n(r, 1)]],
+    [for (final k in columns) [_kindName[k]!, for (final r in state.returns[k]!) _n(r, 1)]],
   );
 
   Projection run(Map<Kind, double> rate, {bool real = false}) => project(

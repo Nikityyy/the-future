@@ -8,11 +8,11 @@ import '../state.dart';
 import '../theme.dart';
 import 'basics.dart' show Pressable;
 
-const kindNames = {Kind.fund: 'Funds and stocks', Kind.crypto: 'Crypto', Kind.metal: 'Metals'};
+const kindNames = {Kind.fund: 'Funds and stocks', Kind.crypto: 'Crypto', Kind.metal: 'Metals', Kind.polymarket: 'Polymarket'};
 
 /// What a view with [filter] covers, in words: "everything" or "Funds and stocks".
 String viewName(Set<Kind> filter) => filter.isEmpty ? 'everything' : [for (final k in Kind.values) if (filter.contains(k)) kindNames[k]!].join(' and ');
-const kindColors = {Kind.fund: C.green, Kind.crypto: C.navy, Kind.metal: C.sand};
+const kindColors = {Kind.fund: C.green, Kind.crypto: C.navy, Kind.metal: C.sand, Kind.polymarket: C.slate};
 
 /// Hides every amount, like the eye in a trading app.
 class EyeButton extends StatelessWidget {
@@ -34,7 +34,7 @@ class EyeButton extends StatelessWidget {
       );
 }
 
-/// Pick what you look at: all, or any mix of funds, crypto and metals. Remembered.
+/// Pick what you look at: all, or one of funds, crypto, metals and Polymarket. Remembered.
 class KindChips extends StatelessWidget {
   const KindChips(this.state, {super.key});
 
